@@ -15,7 +15,7 @@ const testVaultPluginDir = path.join(
   "test-vault",
   ".obsidian",
   "plugins",
-  "flashcards-obsidian",
+  "onki",
 );
 const copyToTestVault = {
   name: "copy-to-test-vault",

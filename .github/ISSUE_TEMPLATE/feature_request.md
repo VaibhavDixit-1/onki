@@ -1,10 +1,9 @@
 ---
-name: Feature request
-about: Suggest an idea for this plugin
+name: Onki feature request
+about: Suggest an idea for Onki
 title: ''
 labels: enhancement
 assignees: ''
-
 ---
 
 **Is your feature request related to a problem? Please describe.**

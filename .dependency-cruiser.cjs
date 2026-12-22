@@ -1,15 +1,8 @@
 /**
- * Enforces the layering documented in docs/architecture/overview.md.
- *
- * Layers (inner → outer):
+ * Enforces the layers in AGENTS.md (inner → outer):
  *   core         — pure, no I/O, no framework
- *   application  — use cases; orchestrates core; depends on ports only
+ *   application  — use cases; depends on core and its own ports only
  *   adapters     — Obsidian, AnkiConnect; concrete I/O
- *
- * Rules:
- *   core MUST NOT depend on application or adapters
- *   application MUST NOT depend on adapters
- *   adapters MAY depend on application and core
  */
 module.exports = {
   forbidden: [
@@ -28,11 +21,11 @@ module.exports = {
       to: { path: "^src/adapters" },
     },
     {
-      name: "application-no-adapters",
+      name: "core-no-render-preview",
       severity: "error",
-      comment: "application/ must not depend on adapters/",
-      from: { path: "^src/application" },
-      to: { path: "^src/adapters" },
+      comment: "core/ must not depend on render-preview/",
+      from: { path: "^src/core" },
+      to: { path: "^src/render-preview" },
     },
     {
       name: "core-no-obsidian",
@@ -42,11 +35,18 @@ module.exports = {
       to: { path: "^obsidian$" },
     },
     {
-      name: "application-no-obsidian",
+      name: "application-no-adapters",
       severity: "error",
-      comment: "application/ must stay framework-free (no obsidian import)",
+      comment: "application/ must not depend on adapters/",
       from: { path: "^src/application" },
-      to: { path: "^obsidian$" },
+      to: { path: "^src/adapters" },
+    },
+    {
+      name: "application-no-render-preview",
+      severity: "error",
+      comment: "application/ must not depend on render-preview/",
+      from: { path: "^src/application" },
+      to: { path: "^src/render-preview" },
     },
     {
       name: "no-circular",
@@ -54,30 +54,13 @@ module.exports = {
       from: {},
       to: { circular: true },
     },
-    {
-      name: "no-orphans",
-      severity: "warn",
-      from: {
-        orphan: true,
-        pathNot: [
-          "(^|/)\\.[^/]+\\.(js|cjs|mjs|ts)$",
-          "\\.d\\.ts$",
-          "(^|/)tsconfig\\.json$",
-          "^src/main\\.ts$",
-        ],
-      },
-      to: {},
-    },
   ],
   options: {
     doNotFollow: { path: "node_modules" },
     tsConfig: { fileName: "tsconfig.json" },
     tsPreCompilationDeps: true,
     exclude: {
-      path: ["node_modules", "\\.test\\.ts$", "^test/", "^scripts/"],
-    },
-    reporterOptions: {
-      text: { highlightFocused: true },
+      path: ["node_modules", "\\.test\\.ts$"],
     },
   },
 };

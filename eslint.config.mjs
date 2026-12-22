@@ -7,14 +7,11 @@ import tseslint from "typescript-eslint";
 export default defineConfig(
   {
     ignores: [
-      "coverage/**",
-      "dist/**",
+      // Anki's vendored JS is third-party media, not project source.
+      "anki/collection.media/**",
       "main.js",
       "node_modules/**",
       "test-vault/**",
-      // generated likec4 site bundles (see arch:likec4:build); gitignored,
-      // but flat config does not honor .gitignore
-      "docs/architecture/likec4/out/**",
       // CommonJS tooling config, not part of the typed src/ program
       "*.cjs",
     ],
@@ -26,6 +23,14 @@ export default defineConfig(
   {
     files: ["src/**/*.ts", "package.json"],
     extends: [obsidianmd.configs.recommended],
+    rules: {
+      // Onki's card ids are written as `^id`; the rule would uppercase "ID".
+      // "cursor" is plain wording here, not the Obsidian "Cursor" brand.
+      "obsidianmd/ui/sentence-case": [
+        "warn",
+        { ignoreRegex: ["\\^id", "cursor"] },
+      ],
+    },
   },
   {
     files: ["**/*.ts"],
@@ -36,7 +41,16 @@ export default defineConfig(
         ...globals.node,
       },
       parserOptions: {
-        projectService: true,
+        projectService: {
+          defaultProject: "tsconfig.test.json",
+          allowDefaultProject: [
+            "tests/core/*.test.ts",
+            "tests/core/*/*.test.ts",
+            "tests/core/*/*/*.test.ts",
+            "vitest.config.ts",
+          ],
+          maximumDefaultProjectFileMatchCount_THIS_WILL_SLOW_DOWN_LINTING: 20,
+        },
         tsconfigRootDir: import.meta.dirname,
       },
     },

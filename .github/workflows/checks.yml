@@ -5,7 +5,6 @@ on:
   push:
     branches:
       - main
-      - rewrite-v2
 
 permissions:
   contents: read
@@ -24,3 +23,5 @@ jobs:
         run: npm ci
       - name: Run checks
         run: npm run check
+      - name: Build plugin
+        run: npm run build

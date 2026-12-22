@@ -1,4 +1,4 @@
-name: Build Obsidian plugin
+name: Build Onki plugin
 
 on:
   push:
@@ -25,6 +25,8 @@ jobs:
       # main.js is reproducible from the tag.
       - name: Install dependencies
         run: npm ci
+      - name: Sync version files
+        run: node version-bump.mjs
       - name: Run checks
         run: npm run check
       - name: Attest build provenance
