@@ -1,60 +1,33 @@
-# Intellij
-*.iml
-.idea
+# Dependencies
+node_modules/
 
-# npm
-node_modules
-
-# build
+# Build output
 main.js
 *.js.map
-docs/test-vault/.obsidian/plugins/flashcards/main.js
-docs/test-vault/.obsidian/plugins/flashcards/manifest.json
 
-# scripts
-move.sh
-
-# architecture diagrams (generated)
-docs/architecture/likec4/out/
-docs/architecture/graph.svg
-
-# Visual Studio Code
-.vscode/*
-!.vscode/settings.json
-!.vscode/tasks.json
-!.vscode/launch.json
-!.vscode/extensions.json
-*.code-workspace
-
-# Local History for Visual Studio Code
-.history/
-
-# Github
+# OS
 .DS_Store
 
-# Test-vault
-docs/test-vault/.obsidian/workspace
+# Test vault: local notes and per-machine state
+test-vault/
 
-# Perf baselines (per-machine; do not commit)
-.perf-baseline.json
-.perf-current.json
-
-# Agent workflow (kept local, not tracked)
-agent.md
-plan.md
-tasks.md
-docs/agents/
-docs/superpowers/
-.codex/
-.claude/
-CLAUDE.md
+# Obsidian state if the repo root is ever opened as a vault
 /.obsidian/
 
-# Local v2 release workbench
-/docs/v2-feature-plan.md
-/docs/v2-handoff.md
-/docs/v2-readiness.md
+# Logs
+*.log
 
-# Native desktop integration test artifacts and run-owned fixtures
-.native-test-results/
-test-vault/scenarios/native-scope/
+# Docs (local/reference only; not tracked)
+/docs/
+/docs.md
+/ARCHITECTURE.md
+/CONTRIBUTING.md
+
+# Agent/tooling files (local only; not tracked)
+/AGENTS.md
+/CLAUDE.md
+/.agents/
+/.claude/
+/.codex/
+/.vscode/
+/.idea/
