@@ -41,7 +41,7 @@ class MatchWidget extends WidgetType {
  * inclusive intersection (caret immediately after a closing brace still
  * reveals the raw syntax — matches Obsidian's convention).
  */
-export function buildDecorationsForText(
+function buildDecorationsForText(
   lineText: string,
   lineStart: number,
   selectionRanges: { from: number; to: number }[],

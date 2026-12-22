@@ -1,17 +1,7 @@
+import { defaultRules, mergeRules, type Rule, type TableIdStyle } from "./rules.js";
 import { mergeSyncScope, type SyncScopeSettings } from "./sync-scope.js";
 
-export type ContextStrategy = "headings" | "none" | "note-title";
-export type ExplicitSyntax = "fenced";
 export type LogLevelSetting = "debug" | "info" | "warn" | "error";
-
-export interface HashtagSettings {
-  enabled: boolean;
-  basicTag: string;
-}
-
-export interface SyntaxToggleSettings {
-  enabled: boolean;
-}
 
 export interface AnkiLaunchSettings {
   /** Start Anki automatically when AnkiConnect does not answer. */
@@ -30,8 +20,6 @@ export interface RenderPreviewSettings {
   features: {
     cloze: boolean;
     anchor: boolean;
-    inlineSeparator: boolean;
-    hashtag: boolean;
   };
 }
 
@@ -40,69 +28,69 @@ export interface FlashcardsSettings {
   /** Name of an Obsidian SecretStorage entry, never the secret value itself. */
   ankiConnectApiKeySecret: string;
   ankiLaunch: AnkiLaunchSettings;
-  atomic: SyntaxToggleSettings;
-  cloze: SyntaxToggleSettings;
-  confirmBeforeDelete: boolean;
   contextSeparator: string;
-  contextStrategy: ContextStrategy;
+  /** Comma separated property names for the deck. `cards-deck` is the last fallback. */
+  deckProperty: string;
   defaultDeck: string;
   defaultTags: string[];
-  explicitSyntax: ExplicitSyntax;
-  fenced: SyntaxToggleSettings;
   folderBasedDecks: boolean;
-  folderBasedTags: boolean;
   folderDeckPrefix: string;
-  hashtag: HashtagSettings;
-  highlightCloze: SyntaxToggleSettings;
-  inline: SyntaxToggleSettings;
-  inlineReverseSeparator: string;
-  inlineSeparator: string;
+  /** Outline text that is or will become a card in the editor. */
+  highlightCards: boolean;
+  /** Write ids at the end of inline and single-line cloze cards instead of on their own line. */
+  inlineId: boolean;
   logLevel: LogLevelSetting;
   logToFile: boolean;
+  /** What to do with a card whose `^id` no longer exists in Anki. */
+  missingNotes: "ask" | "recreate";
   perfTracing: boolean;
   renderPreview: RenderPreviewSettings;
+  rules: Rule[];
   showRibbonIcon: boolean;
-  v1MigrationDecisionMade: boolean;
+  /** Anki field that receives the link back to the note. Skipped when the note type lacks it. */
+  sourceFieldName: string;
+  /** Remove tags in Anki that the note no longer has. Off keeps Anki-only tags such as `leech`. */
+  syncTagRemovals: boolean;
+  tableIdStyle: TableIdStyle;
+  /** Table column whose cells become that row's tags. */
+  tableTagsColumn: string;
+  /** Also take `#tags` typed inside a card's own text. */
+  tagsInsideCards: boolean;
+  /** Comma separated property names; the first one with values wins. */
+  tagsProperty: string;
 }
 
 export const DEFAULT_SETTINGS: FlashcardsSettings = {
   syncScope: mergeSyncScope(undefined),
   ankiConnectApiKeySecret: "",
   ankiLaunch: { enabled: true, command: "", waitSeconds: 60 },
-  atomic: { enabled: true },
-  cloze: { enabled: true },
-  confirmBeforeDelete: true,
   contextSeparator: " > ",
-  contextStrategy: "headings",
+  deckProperty: "deck",
   defaultDeck: "Default",
   defaultTags: ["obsidian"],
-  explicitSyntax: "fenced",
-  fenced: { enabled: true },
   folderBasedDecks: true,
-  folderBasedTags: false,
   folderDeckPrefix: "",
-  hashtag: {
-    enabled: true,
-    basicTag: "card",
-  },
-  highlightCloze: { enabled: true },
-  inline: { enabled: true },
-  inlineReverseSeparator: ":::",
-  inlineSeparator: "::",
+  highlightCards: true,
+  inlineId: false,
   logLevel: "info",
   logToFile: true,
+  missingNotes: "recreate",
   perfTracing: false,
   renderPreview: {
     enabled: true,
     features: {
       cloze: true,
       anchor: true,
-      inlineSeparator: false,
-      hashtag: true,
     },
   },
+  rules: defaultRules(),
   showRibbonIcon: true,
-  v1MigrationDecisionMade: false,
+  sourceFieldName: "Source",
+  syncTagRemovals: false,
+  tableIdStyle: "obs",
+  tableTagsColumn: "Tags",
+  tagsInsideCards: false,
+  tagsProperty: "tags",
 };
 
 export function mergeSettings(
@@ -113,31 +101,7 @@ export function mergeSettings(
     return defaults;
   }
 
-  const candidate = data as Partial<FlashcardsSettings> & {
-    // Back-compat: pre-rename persisted shape used `legacy` / `hashtagBasic` /
-    // `legacyHashtag`. Old key takes effect only when the new key is absent.
-    legacy?: { enabled?: boolean; hashtagBasic?: string; basicTag?: string };
-  };
-  const newHashtagCandidate =
-    candidate.hashtag && typeof candidate.hashtag === "object"
-      ? (candidate.hashtag as Partial<HashtagSettings>)
-      : undefined;
-  const oldLegacyCandidate =
-    candidate.legacy && typeof candidate.legacy === "object"
-      ? candidate.legacy
-      : undefined;
-  const oldHashtagMapped: Partial<HashtagSettings> | undefined =
-    oldLegacyCandidate
-      ? {
-          ...(typeof oldLegacyCandidate.enabled === "boolean"
-            ? { enabled: oldLegacyCandidate.enabled }
-            : {}),
-          ...(typeof oldLegacyCandidate.hashtagBasic === "string"
-            ? { basicTag: oldLegacyCandidate.hashtagBasic }
-            : {}),
-        }
-      : undefined;
-
+  const candidate = data as Partial<FlashcardsSettings>;
   const renderPreviewCandidate =
     candidate.renderPreview && typeof candidate.renderPreview === "object"
       ? (candidate.renderPreview as Partial<RenderPreviewSettings>)
@@ -145,59 +109,38 @@ export function mergeSettings(
   const renderPreviewFeaturesCandidate =
     renderPreviewCandidate?.features &&
     typeof renderPreviewCandidate.features === "object"
-      ? (renderPreviewCandidate.features as Partial<
-          RenderPreviewSettings["features"]
-        > & {
-          legacyHashtag?: boolean;
-        })
+      ? (renderPreviewCandidate.features as Partial<RenderPreviewSettings["features"]>)
       : undefined;
-  const oldHashtagFeatureMapped: { hashtag?: boolean } =
-    renderPreviewFeaturesCandidate &&
-    typeof renderPreviewFeaturesCandidate.legacyHashtag === "boolean"
-      ? { hashtag: renderPreviewFeaturesCandidate.legacyHashtag }
-      : {};
-  const newFeaturesCandidate = renderPreviewFeaturesCandidate
-    ? { ...renderPreviewFeaturesCandidate }
-    : undefined;
-  if (newFeaturesCandidate) {
-    delete (newFeaturesCandidate as { legacyHashtag?: unknown }).legacyHashtag;
-  }
-
-  const mergedCandidate = { ...candidate };
-  delete (mergedCandidate as { legacy?: unknown }).legacy;
 
   return {
     ...defaults,
-    ...mergedCandidate,
+    ...candidate,
     syncScope: mergeSyncScope(candidate.syncScope ?? defaults.syncScope),
     ankiLaunch: mergeAnkiLaunch(defaults.ankiLaunch, candidate.ankiLaunch),
-    atomic: mergeSyntaxToggle(defaults.atomic, candidate.atomic),
-    cloze: mergeSyntaxToggle(defaults.cloze, candidate.cloze),
+    deckProperty: mergeProperty(candidate.deckProperty, defaults.deckProperty),
+    inlineId: mergeFlag(candidate.inlineId, defaults.inlineId),
+    missingNotes: candidate.missingNotes === "ask" ? "ask" : defaults.missingNotes,
+    sourceFieldName: mergeProperty(candidate.sourceFieldName, defaults.sourceFieldName),
+    syncTagRemovals: mergeFlag(candidate.syncTagRemovals, defaults.syncTagRemovals),
+    tableIdStyle:
+      candidate.tableIdStyle === "html" || candidate.tableIdStyle === "plain" || candidate.tableIdStyle === "obs"
+        ? candidate.tableIdStyle
+        : defaults.tableIdStyle,
+    tableTagsColumn: mergeProperty(candidate.tableTagsColumn, defaults.tableTagsColumn),
+    tagsInsideCards: mergeFlag(candidate.tagsInsideCards, defaults.tagsInsideCards),
+    rules: mergeRules(candidate.rules, defaults.rules),
+    tagsProperty: mergeProperty(candidate.tagsProperty, defaults.tagsProperty),
     defaultTags: Array.isArray(candidate.defaultTags)
       ? candidate.defaultTags.filter(
           (value): value is string => typeof value === "string",
         )
       : defaults.defaultTags,
-    hashtag: {
-      ...defaults.hashtag,
-      // Old shape applies first; the new `hashtag` key (if present) wins.
-      ...(oldHashtagMapped ?? {}),
-      ...(newHashtagCandidate ?? {}),
-    },
-    highlightCloze: mergeSyntaxToggle(
-      defaults.highlightCloze,
-      candidate.highlightCloze,
-    ),
-    fenced: mergeSyntaxToggle(defaults.fenced, candidate.fenced),
-    inline: mergeSyntaxToggle(defaults.inline, candidate.inline),
     renderPreview: {
       ...defaults.renderPreview,
       ...(renderPreviewCandidate ?? {}),
       features: {
         ...defaults.renderPreview.features,
-        // Old `legacyHashtag` applies first; new `hashtag` feature key wins.
-        ...oldHashtagFeatureMapped,
-        ...(newFeaturesCandidate ?? {}),
+        ...(renderPreviewFeaturesCandidate ?? {}),
       },
     },
   };
@@ -233,11 +176,13 @@ function clampWaitSeconds(value: unknown, fallback: number): number {
   );
 }
 
-function mergeSyntaxToggle(
-  defaults: SyntaxToggleSettings,
-  candidate: SyntaxToggleSettings | undefined,
-): SyntaxToggleSettings {
-  return candidate && typeof candidate === "object"
-    ? { ...defaults, ...candidate }
-    : defaults;
+function mergeFlag(value: unknown, fallback: boolean): boolean {
+  return typeof value === "boolean" ? value : fallback;
 }
+
+function mergeProperty(value: unknown, fallback: string): string {
+  return typeof value === "string" && value.trim().length > 0
+    ? value.trim()
+    : fallback;
+}
+

@@ -25,7 +25,7 @@ export function createAnkiClient(plugin: PluginHost): AnkiConnectClient {
  * otherwise a detected install. Empty when auto-launch is off or Anki was not
  * found in any known location.
  */
-export function resolveConfiguredLaunchCommand(plugin: PluginHost): string {
+function resolveConfiguredLaunchCommand(plugin: PluginHost): string {
   const { command, enabled } = plugin.settings.ankiLaunch;
   if (!enabled) return "";
   return command.trim() || (detectAnkiCommand() ?? "");

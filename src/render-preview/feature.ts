@@ -1,10 +1,6 @@
 import type { FlashcardsSettings } from "../core/config/settings.js";
 
-export type FeatureId =
-  | "cloze"
-  | "anchor"
-  | "inline-separator"
-  | "hashtag";
+export type FeatureId = "cloze" | "anchor";
 
 /**
  * Declarative description of the `<span>` a match renders to.

@@ -29,9 +29,9 @@ export function rewriteMedia(
       out += `[sound:${entry.finalName}]`;
     } else {
       let attrs = "";
-      if (ref.width !== undefined) attrs += ` width='${ref.width}'`;
-      if (ref.alt !== undefined) attrs += ` alt='${escapeHtml(ref.alt)}'`;
-      out += `<img src='${entry.finalName}'${attrs}>`;
+      if (ref.width !== undefined) attrs += ` width="${ref.width}"`;
+      if (ref.alt !== undefined) attrs += ` alt="${escapeHtml(ref.alt)}"`;
+      out += `<img src="${entry.finalName}"${attrs}>`;
     }
     cursor = ref.end;
   }

@@ -4,40 +4,83 @@ import {
   PluginSettingTab,
   SecretComponent,
   type SettingDefinitionItem,
+  type SettingGroupItem,
 } from "obsidian";
 
+import type { TableIdStyle } from "../../core/config/rules.js";
 import {
   DEFAULT_SETTINGS,
   MAX_ANKI_WAIT_SECONDS,
   MIN_ANKI_WAIT_SECONDS,
-  type ContextStrategy,
+  type FlashcardsSettings,
 } from "../../core/config/settings.js";
 import { testAnkiConnection } from "./anki-availability.js";
 import { detectAnkiCommand } from "./anki-launcher.js";
 import type { PluginHost } from "./plugin-host.js";
+import { renderRulesEditor } from "./rules-editor.js";
 
+type StringKey =
+  | "contextSeparator"
+  | "deckProperty"
+  | "defaultDeck"
+  | "folderDeckPrefix"
+  | "sourceFieldName"
+  | "tableTagsColumn"
+  | "tagsProperty";
+type BooleanKey =
+  | "folderBasedDecks"
+  | "highlightCards"
+  | "inlineId"
+  | "showRibbonIcon"
+  | "syncTagRemovals"
+  | "tagsInsideCards";
 type SettingsKey =
+  | BooleanKey
+  | StringKey
   | "ankiLaunch.command"
   | "ankiLaunch.enabled"
   | "ankiLaunch.waitSeconds"
-  | "confirmBeforeDelete"
-  | "contextSeparator"
-  | "contextStrategy"
-  | "defaultDeck"
-  | "folderBasedDecks"
-  | "folderBasedTags"
-  | "folderDeckPrefix"
-  | "highlightCloze.enabled"
-  | "inline.enabled"
+  | "missingNotes"
   | "renderPreview.anchor"
   | "renderPreview.cloze"
   | "renderPreview.enabled"
-  | "renderPreview.hashtag"
-  | "renderPreview.inlineSeparator"
-  | "showRibbonIcon";
+  | "tableIdStyle";
 
-function isContextStrategy(value: unknown): value is ContextStrategy {
-  return value === "headings" || value === "none" || value === "note-title";
+const STRING_KEYS: readonly StringKey[] = [
+  "contextSeparator",
+  "deckProperty",
+  "defaultDeck",
+  "folderDeckPrefix",
+  "sourceFieldName",
+  "tableTagsColumn",
+  "tagsProperty",
+];
+const BOOLEAN_KEYS: readonly BooleanKey[] = [
+  "folderBasedDecks",
+  "highlightCards",
+  "inlineId",
+  "showRibbonIcon",
+  "syncTagRemovals",
+  "tagsInsideCards",
+];
+// These must not be saved empty.
+const REQUIRED: readonly StringKey[] = [
+  "defaultDeck",
+  "deckProperty",
+  "tagsProperty",
+  "tableTagsColumn",
+];
+
+function isStringKey(key: SettingsKey): key is StringKey {
+  return (STRING_KEYS as readonly string[]).includes(key);
+}
+
+function isBooleanKey(key: SettingsKey): key is BooleanKey {
+  return (BOOLEAN_KEYS as readonly string[]).includes(key);
+}
+
+function isTableIdStyle(value: unknown): value is TableIdStyle {
+  return value === "obs" || value === "html" || value === "plain";
 }
 
 export class FlashcardsSettingTab extends PluginSettingTab {
@@ -57,106 +100,93 @@ export class FlashcardsSettingTab extends PluginSettingTab {
   }
 
   override getSettingDefinitions(): SettingDefinitionItem<SettingsKey>[] {
+    const text = (
+      key: StringKey,
+      name: string,
+      desc: string,
+    ): SettingGroupItem<SettingsKey> => ({
+      name,
+      desc,
+      control: {
+        type: "text",
+        key,
+        defaultValue: DEFAULT_SETTINGS[key],
+        validate: (value) =>
+          REQUIRED.includes(key) && !value.trim() ? "Enter a value." : undefined,
+      },
+    });
+    const toggle = (
+      key: BooleanKey,
+      name: string,
+      desc: string,
+    ): SettingGroupItem<SettingsKey> => ({
+      name,
+      desc,
+      control: { type: "toggle", key, defaultValue: DEFAULT_SETTINGS[key] },
+    });
+
     return [
       {
         type: "group",
-        heading: "Flashcards v2",
+        heading: "Decks and tags",
         items: [
+          text(
+            "deckProperty",
+            "Deck property",
+            "Note property that names the deck. Comma separated names are tried in order, then cards-deck. a/b and a::b both mean subdeck a::b.",
+          ),
+          text("tagsProperty", "Tags property", "Note property that holds the tags. a/b becomes a::b."),
+          text("defaultDeck", "Default deck", "Used when a note sets no deck and has no folder."),
+          toggle("folderBasedDecks", "Folder decks", "Use the note's folder as its deck when no deck property is set."),
+          text("folderDeckPrefix", "Folder deck prefix", "Optional parent deck for folder-derived decks."),
+          toggle("tagsInsideCards", "Tags inside cards", "Also take #tags typed in a card's own text. They apply to that card only."),
+        ],
+      },
+      {
+        type: "group",
+        heading: "Cards",
+        items: [
+          text("sourceFieldName", "Source field", "Anki field that gets a link back to the note. Skipped for note types without it."),
+          text("contextSeparator", "Source separator", "Between note and headings in the Source link text."),
+          toggle("inlineId", "IDs on the same line", "Put the ^id at the end of inline and single-line cloze cards. Off: on its own line. Existing ids are always read."),
           {
-            name: "Default deck",
-            desc: "Deck used when a note does not set one. Default: Default.",
-            control: {
-              type: "text",
-              key: "defaultDeck",
-              defaultValue: DEFAULT_SETTINGS.defaultDeck,
-              validate: (value) =>
-                value.trim() ? undefined : "Enter a deck name.",
-            },
-          },
-          {
-            name: "Context",
-            desc: "Text shown above the active review question. Default: headings.",
+            name: "Table ID style",
+            desc: "How a table row stores its id in its last cell.",
             control: {
               type: "dropdown",
-              key: "contextStrategy",
-              defaultValue: DEFAULT_SETTINGS.contextStrategy,
-              options: {
-                headings: "Headings (default)",
-                none: "None",
-                "note-title": "Note title",
-              },
+              key: "tableIdStyle",
+              defaultValue: DEFAULT_SETTINGS.tableIdStyle,
+              options: { obs: "%%^id%% (default)", html: "<!-- ^id -->", plain: "^id" },
             },
           },
+          text("tableTagsColumn", "Table tags column", "Table column whose cells become that row's tags."),
           {
-            name: "Folder decks",
-            desc: "Use the note folder as its deck when cards-deck is not set. Default: on.",
+            name: "Card deleted in Anki",
+            desc: "What to do with a card whose note no longer exists in Anki. Recreating loses review history.",
             control: {
-              type: "toggle",
-              key: "folderBasedDecks",
-              defaultValue: DEFAULT_SETTINGS.folderBasedDecks,
+              type: "dropdown",
+              key: "missingNotes",
+              defaultValue: DEFAULT_SETTINGS.missingNotes,
+              options: { recreate: "Recreate (default)", ask: "Ask" },
             },
           },
+          toggle("syncTagRemovals", "Sync tag removals", "Remove tags in Anki that the note no longer has. Off keeps Anki-only tags such as leech."),
+          toggle("highlightCards", "Outline cards in the editor", "Outline text that is or will become a card. Takes effect on the next edit."),
+          toggle("showRibbonIcon", "Show ribbon button", "Left-sidebar button that updates Anki from the current note."),
+        ],
+      },
+      {
+        type: "group",
+        heading: "Syntax rules",
+        items: [
           {
-            name: "Folder deck prefix",
-            desc: "Optional parent for folder-derived decks. It does not change cards-deck. Default: empty.",
-            control: {
-              type: "text",
-              key: "folderDeckPrefix",
-              defaultValue: DEFAULT_SETTINGS.folderDeckPrefix,
-            },
-          },
-          {
-            name: "Folder tags",
-            desc: "Add one hierarchical tag from the note folder. Default: off.",
-            control: {
-              type: "toggle",
-              key: "folderBasedTags",
-              defaultValue: DEFAULT_SETTINGS.folderBasedTags,
-            },
-          },
-          {
-            name: "Context separator",
-            desc: "Text between nested context parts. Use \\n for a new line. Default: >.",
-            control: {
-              type: "text",
-              key: "contextSeparator",
-              defaultValue: DEFAULT_SETTINGS.contextSeparator,
-            },
-          },
-          {
-            name: "Confirm before deleting",
-            desc: "Ask before deleting Anki cards that were removed from a note. Default: on.",
-            control: {
-              type: "toggle",
-              key: "confirmBeforeDelete",
-              defaultValue: DEFAULT_SETTINGS.confirmBeforeDelete,
-            },
-          },
-          {
-            name: "Show ribbon button",
-            desc: "Show a left-sidebar button that updates Anki from the current note. Default: on.",
-            control: {
-              type: "toggle",
-              key: "showRibbonIcon",
-              defaultValue: DEFAULT_SETTINGS.showRibbonIcon,
-            },
-          },
-          {
-            name: "Inline cards",
-            desc: "Create cards from Q :: A and Q ::: A. Default: on.",
-            control: {
-              type: "toggle",
-              key: "inline.enabled",
-              defaultValue: DEFAULT_SETTINGS.inline.enabled,
-            },
-          },
-          {
-            name: "Highlight clozes",
-            desc: "Create clozes from ==text==. Numbered clozes still work when this is off. Default: on.",
-            control: {
-              type: "toggle",
-              key: "highlightCloze.enabled",
-              defaultValue: DEFAULT_SETTINGS.highlightCloze.enabled,
+            name: "",
+            render: (setting) => {
+              setting.infoEl.remove();
+              setting.controlEl.remove();
+              const container = createDiv();
+              setting.settingEl.append(container);
+              renderRulesEditor(container, this.plugin);
             },
           },
         ],
@@ -268,7 +298,7 @@ export class FlashcardsSettingTab extends PluginSettingTab {
           },
           {
             name: "Cloze",
-            desc: "Style {{cN::text}} and {N:text}. Default: on.",
+            desc: "Style ==text== cloze. Default: on.",
             control: {
               type: "toggle",
               key: "renderPreview.cloze",
@@ -277,30 +307,11 @@ export class FlashcardsSettingTab extends PluginSettingTab {
           },
           {
             name: "Sync anchor",
-            desc: "Dim ^q-XXXX and ^XXXXXXXXXXXXX anchors. Default: on.",
+            desc: "Dim ^XXXXXXXXXXXXX card ids. Default: on.",
             control: {
               type: "toggle",
               key: "renderPreview.anchor",
               defaultValue: DEFAULT_SETTINGS.renderPreview.features.anchor,
-            },
-          },
-          {
-            name: "Inline separator",
-            desc: "Show :: and ::: as arrows. Default: off.",
-            control: {
-              type: "toggle",
-              key: "renderPreview.inlineSeparator",
-              defaultValue:
-                DEFAULT_SETTINGS.renderPreview.features.inlineSeparator,
-            },
-          },
-          {
-            name: "Hashtag card",
-            desc: "Style #card, #card-reverse, and #card-reminder tags. Default: on.",
-            control: {
-              type: "toggle",
-              key: "renderPreview.hashtag",
-              defaultValue: DEFAULT_SETTINGS.renderPreview.features.hashtag,
             },
           },
         ],
@@ -309,6 +320,7 @@ export class FlashcardsSettingTab extends PluginSettingTab {
   }
 
   override getControlValue(key: SettingsKey): unknown {
+    if (isStringKey(key) || isBooleanKey(key)) return this.plugin.settings[key];
     switch (key) {
       case "ankiLaunch.command":
         return this.plugin.settings.ankiLaunch.command;
@@ -316,46 +328,39 @@ export class FlashcardsSettingTab extends PluginSettingTab {
         return this.plugin.settings.ankiLaunch.enabled;
       case "ankiLaunch.waitSeconds":
         return this.plugin.settings.ankiLaunch.waitSeconds;
-      case "confirmBeforeDelete":
-      case "contextSeparator":
-      case "contextStrategy":
-      case "defaultDeck":
-      case "folderBasedDecks":
-      case "folderBasedTags":
-      case "folderDeckPrefix":
-      case "showRibbonIcon":
-        return this.plugin.settings[key];
-      case "highlightCloze.enabled":
-        return this.plugin.settings.highlightCloze.enabled;
-      case "inline.enabled":
-        return this.plugin.settings.inline.enabled;
+      case "missingNotes":
+        return this.plugin.settings.missingNotes;
+      case "tableIdStyle":
+        return this.plugin.settings.tableIdStyle;
       case "renderPreview.enabled":
         return this.plugin.settings.renderPreview.enabled;
       case "renderPreview.anchor":
         return this.plugin.settings.renderPreview.features.anchor;
       case "renderPreview.cloze":
         return this.plugin.settings.renderPreview.features.cloze;
-      case "renderPreview.hashtag":
-        return this.plugin.settings.renderPreview.features.hashtag;
-      case "renderPreview.inlineSeparator":
-        return this.plugin.settings.renderPreview.features.inlineSeparator;
     }
   }
 
-  override async setControlValue(
-    key: SettingsKey,
-    value: unknown,
-  ): Promise<void> {
+  override async setControlValue(key: SettingsKey, value: unknown): Promise<void> {
+    if (isStringKey(key)) {
+      if (typeof value !== "string") return;
+      const next = value.trim();
+      if (REQUIRED.includes(key) && !next) return;
+      const patch: Partial<FlashcardsSettings> = { [key]: key === "contextSeparator" ? value : next };
+      await this.plugin.updateSettings(patch);
+      return;
+    }
+    if (isBooleanKey(key)) {
+      if (typeof value === "boolean") await this.plugin.updateSettings({ [key]: value });
+      return;
+    }
+
     switch (key) {
       case "ankiLaunch.enabled":
-        if (typeof value === "boolean") {
-          await this.updateAnkiLaunch({ enabled: value });
-        }
+        if (typeof value === "boolean") await this.updateAnkiLaunch({ enabled: value });
         return;
       case "ankiLaunch.command":
-        if (typeof value === "string") {
-          await this.updateAnkiLaunch({ command: value.trim() });
-        }
+        if (typeof value === "string") await this.updateAnkiLaunch({ command: value.trim() });
         return;
       case "ankiLaunch.waitSeconds":
         if (
@@ -367,62 +372,18 @@ export class FlashcardsSettingTab extends PluginSettingTab {
           await this.updateAnkiLaunch({ waitSeconds: Math.round(value) });
         }
         return;
-      case "defaultDeck":
-        if (typeof value === "string" && value.trim()) {
-          await this.plugin.updateSettings({ defaultDeck: value.trim() });
+      case "missingNotes":
+        if (value === "ask" || value === "recreate") {
+          await this.plugin.updateSettings({ missingNotes: value });
         }
         return;
-      case "contextStrategy":
-        if (isContextStrategy(value)) {
-          await this.plugin.updateSettings({ contextStrategy: value });
-        }
-        return;
-      case "contextSeparator":
-        if (typeof value === "string") {
-          await this.plugin.updateSettings({ contextSeparator: value });
-        }
-        return;
-      case "confirmBeforeDelete":
-        if (typeof value === "boolean") {
-          await this.plugin.updateSettings({ confirmBeforeDelete: value });
-        }
-        return;
-      case "folderBasedDecks":
-      case "folderBasedTags":
-      case "showRibbonIcon":
-        if (typeof value === "boolean") {
-          await this.plugin.updateSettings({ [key]: value });
-        }
-        return;
-      case "folderDeckPrefix":
-        if (typeof value === "string") {
-          await this.plugin.updateSettings({ folderDeckPrefix: value.trim() });
-        }
-        return;
-      case "highlightCloze.enabled":
-        if (typeof value === "boolean") {
-          await this.plugin.updateSettings({
-            highlightCloze: {
-              ...this.plugin.settings.highlightCloze,
-              enabled: value,
-            },
-          });
-        }
-        return;
-      case "inline.enabled":
-        if (typeof value === "boolean") {
-          await this.plugin.updateSettings({
-            inline: { ...this.plugin.settings.inline, enabled: value },
-          });
-        }
+      case "tableIdStyle":
+        if (isTableIdStyle(value)) await this.plugin.updateSettings({ tableIdStyle: value });
         return;
       case "renderPreview.enabled":
         if (typeof value === "boolean") {
           await this.plugin.updateSettings({
-            renderPreview: {
-              ...this.plugin.settings.renderPreview,
-              enabled: value,
-            },
+            renderPreview: { ...this.plugin.settings.renderPreview, enabled: value },
           });
         }
         return;
@@ -430,10 +391,6 @@ export class FlashcardsSettingTab extends PluginSettingTab {
         return this.updateRenderPreviewFeature("anchor", value);
       case "renderPreview.cloze":
         return this.updateRenderPreviewFeature("cloze", value);
-      case "renderPreview.hashtag":
-        return this.updateRenderPreviewFeature("hashtag", value);
-      case "renderPreview.inlineSeparator":
-        return this.updateRenderPreviewFeature("inlineSeparator", value);
     }
   }
 
@@ -449,17 +406,11 @@ export class FlashcardsSettingTab extends PluginSettingTab {
     key: keyof PluginHost["settings"]["renderPreview"]["features"],
     value: unknown,
   ): Promise<void> {
-    if (typeof value !== "boolean") {
-      return;
-    }
-
+    if (typeof value !== "boolean") return;
     await this.plugin.updateSettings({
       renderPreview: {
         ...this.plugin.settings.renderPreview,
-        features: {
-          ...this.plugin.settings.renderPreview.features,
-          [key]: value,
-        },
+        features: { ...this.plugin.settings.renderPreview.features, [key]: value },
       },
     });
   }

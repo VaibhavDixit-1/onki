@@ -1,3 +1,9 @@
+import {
+  normalizeDeckName,
+  normalizeTag,
+  unwikilink,
+} from "../config/anki-names.js";
+
 export interface NoteMetadata {
   cardDeck: string | null;
   frontmatter: FrontmatterBlock | null;
@@ -12,7 +18,31 @@ export interface FrontmatterBlock {
   start: number;
 }
 
-export function parseNoteMetadata(markdown: string): NoteMetadata {
+export interface NotePropertyNames {
+  /** Comma separated property names, tried in order, then `cards-deck`. */
+  deckProperty: string;
+  /** Comma separated property names; the first one with values wins. */
+  tagsProperty: string;
+}
+
+const DEFAULT_PROPERTY_NAMES: NotePropertyNames = {
+  deckProperty: "deck",
+  tagsProperty: "tags",
+};
+const FALLBACK_DECK_PROPERTY = "cards-deck";
+
+interface PropertyValue {
+  items: string[];
+  /** A bare `key: value` scalar. Tags in it are separated by space or comma. */
+  scalar: boolean;
+  /** The raw scalar text, before splitting into tags. */
+  text: string;
+}
+
+export function parseNoteMetadata(
+  markdown: string,
+  names: NotePropertyNames = DEFAULT_PROPERTY_NAMES,
+): NoteMetadata {
   const frontmatter = parseFrontmatterBlock(markdown);
   if (!frontmatter) {
     return {
@@ -22,76 +52,142 @@ export function parseNoteMetadata(markdown: string): NoteMetadata {
     };
   }
 
-  const lines = frontmatter.raw.split(/\r?\n/);
-  const tags: string[] = [];
-  let cardDeck: string | null = null;
-
-  for (let index = 0; index < lines.length; index++) {
-    const line = lines[index]!;
-    const match = /^(\s*)([A-Za-z0-9_-]+)\s*:\s*(.*?)\s*$/.exec(line);
-    if (!match) {
-      continue;
-    }
-
-    const indentation = match[1]?.length ?? 0;
-    const key = match[2];
-    const rawValue = match[3];
-    if (!key || rawValue === undefined) {
-      continue;
-    }
-
-    const value = stripWrappingQuotes(rawValue.trim());
-    if (key === "cards-deck" && value.length > 0) {
-      cardDeck = value;
-      continue;
-    }
-
-    if (key === "tags") {
-      if (value.length > 0) {
-        tags.push(...parseTagValue(value));
-      } else {
-        tags.push(...parseBlockTagValues(lines, index + 1, indentation));
-      }
-    }
-  }
-
+  const properties = readTopLevelProperties(frontmatter.raw);
   return {
-    cardDeck,
+    cardDeck: resolveDeck(properties, [
+      ...splitNames(names.deckProperty),
+      FALLBACK_DECK_PROPERTY,
+    ]),
     frontmatter,
-    tags,
+    tags: resolveTags(properties, splitNames(names.tagsProperty)),
   };
 }
 
-function parseBlockTagValues(
-  lines: string[],
-  startIndex: number,
-  parentIndentation: number,
+function splitNames(value: string): string[] {
+  return value
+    .split(",")
+    .map((name) => name.trim().toLowerCase())
+    .filter((name) => name.length > 0);
+}
+
+function resolveDeck(
+  properties: Map<string, PropertyValue>,
+  names: string[],
+): string | null {
+  for (const name of names) {
+    const first = properties.get(name)?.items[0];
+    const deck = first === undefined ? "" : normalizeDeckName(first);
+    if (deck.length > 0) return deck;
+  }
+  return null;
+}
+
+function resolveTags(
+  properties: Map<string, PropertyValue>,
+  names: string[],
 ): string[] {
-  const tags: string[] = [];
+  for (const name of names) {
+    const property = properties.get(name);
+    if (!property) continue;
+    const raw = property.scalar
+      ? property.text.split(/[\s,]+/).map(cleanItem)
+      : property.items;
+    const tags = [...new Set(raw.map(normalizeTag).filter(Boolean))];
+    if (tags.length > 0) return tags;
+  }
+  return [];
+}
 
-  for (let index = startIndex; index < lines.length; index++) {
-    const line = lines[index]!;
-    if (line.trim().length === 0) {
-      continue;
-    }
+const PROPERTY_LINE_RE = /^([^\s#:-][^:]*?):(?:[ \t]+(.*?))?[ \t]*$/;
 
-    const indentation = /^\s*/.exec(line)?.[0].length ?? 0;
-    if (indentation <= parentIndentation) {
-      break;
-    }
+/**
+ * Top-level keys only, lower-cased. Hand-rolled instead of a YAML parser:
+ * deck and tags are the only keys read, and they are scalars or flat lists.
+ */
+function readTopLevelProperties(raw: string): Map<string, PropertyValue> {
+  const lines = raw.split(/\r?\n/);
+  const properties = new Map<string, PropertyValue>();
 
-    const item = /^\s*-\s*(.*?)\s*$/.exec(line)?.[1];
-    if (item === undefined) {
-      break;
-    }
+  for (let index = 0; index < lines.length; index++) {
+    const match = PROPERTY_LINE_RE.exec(lines[index]!);
+    if (!match) continue;
 
-    const value = stripWrappingQuotes(item.trim());
-    if (value.length > 0) {
-      tags.push(value);
+    const key = match[1]!.trim().toLowerCase();
+    if (properties.has(key)) continue;
+
+    const value = stripComment(match[2] ?? "");
+    if (value.length === 0) {
+      properties.set(key, { items: readBlockList(lines, index + 1), scalar: false, text: "" });
+    } else if (value.startsWith("[") && !value.startsWith("[[")) {
+      properties.set(key, { items: readFlowList(value), scalar: false, text: "" });
+    } else {
+      const item = cleanItem(value);
+      properties.set(key, { items: item ? [item] : [], scalar: true, text: value });
     }
   }
 
-  return tags;
+  return properties;
+}
+
+/**
+ * Items of `key:` followed by `- item` lines, indented or not. Obsidian writes
+ * an unquoted `[[Link]]` value as a nested list (`- - Link`), so leading
+ * `- ` markers are stripped repeatedly.
+ */
+function readBlockList(lines: string[], startIndex: number): string[] {
+  const items: string[] = [];
+  for (let index = startIndex; index < lines.length; index++) {
+    const line = lines[index]!;
+    if (line.trim().length === 0) continue;
+
+    const match = /^\s*-(?:[ \t]+(.*))?$/.exec(line);
+    if (!match) break;
+
+    let item = (match[1] ?? "").trim();
+    while (item.startsWith("- ")) item = item.slice(2).trim();
+    item = cleanItem(stripComment(item));
+    if (item.length > 0) items.push(item);
+  }
+  return items;
+}
+
+function readFlowList(value: string): string[] {
+  const close = value.lastIndexOf("]");
+  const inner = value.slice(1, close < 0 ? undefined : close);
+  const items: string[] = [];
+  let current = "";
+  let quote: string | null = null;
+
+  for (const char of inner) {
+    if (quote) {
+      if (char === quote) quote = null;
+      current += char;
+    } else if (char === '"' || char === "'") {
+      quote = char;
+      current += char;
+    } else if (char === ",") {
+      items.push(current);
+      current = "";
+    } else {
+      current += char;
+    }
+  }
+  items.push(current);
+
+  return items.map(cleanItem).filter((item) => item.length > 0);
+}
+
+function cleanItem(value: string): string {
+  return unwikilink(stripWrappingQuotes(value.trim()));
+}
+
+/** An unquoted YAML value ends at ` #`; a value that starts with `#` is a comment. */
+function stripComment(value: string): string {
+  const trimmed = value.trim();
+  if (trimmed.startsWith('"') || trimmed.startsWith("'")) return trimmed;
+  if (trimmed.startsWith("#")) return "";
+  const comment = trimmed.search(/[ \t]#/);
+  return comment < 0 ? trimmed : trimmed.slice(0, comment).trim();
 }
 
 function parseFrontmatterBlock(markdown: string): FrontmatterBlock | null {
@@ -122,17 +218,6 @@ function parseFrontmatterBlock(markdown: string): FrontmatterBlock | null {
     raw: markdown.slice(contentStart, contentEnd),
     start: 0,
   };
-}
-
-function parseTagValue(value: string): string[] {
-  const normalized = value.startsWith("[") && value.endsWith("]")
-    ? value.slice(1, -1)
-    : value;
-
-  return normalized
-    .split(",")
-    .map((part) => stripWrappingQuotes(part.trim()))
-    .filter((part) => part.length > 0);
 }
 
 function stripWrappingQuotes(value: string): string {

@@ -25,7 +25,7 @@ export interface ResolveLaunchCommandDeps {
 }
 
 /** Wraps a value in double quotes only when it would otherwise split. */
-export function quoteArgument(value: string): string {
+function quoteArgument(value: string): string {
   return /\s/.test(value) ? `"${value}"` : value;
 }
 

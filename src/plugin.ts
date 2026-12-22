@@ -1,11 +1,10 @@
 import { scopeExclusion } from "./core/config/sync-scope.js";
 import { exclusionMessage } from "./adapters/obsidian/sync-scope-ui.js";
 import { registerSyncScopeEvents } from "./adapters/obsidian/sync-scope-events.js";
-import { Notice, Plugin, TFile, debounce } from "obsidian";
+import { Plugin, TFile, debounce } from "obsidian";
 
 import { registerPluginCommands } from "./adapters/obsidian/commands.js";
 import { ObsidianFileLogger } from "./adapters/obsidian/file-logger.js";
-import { ObsidianMarkdownRepository } from "./adapters/obsidian/obsidian-markdown-repository.js";
 import type { PluginHost } from "./adapters/obsidian/plugin-host.js";
 import { FlashcardsSettingTab } from "./adapters/obsidian/settings-tab.js";
 import {
@@ -14,9 +13,7 @@ import {
 } from "./adapters/obsidian/ribbon.js";
 import {
   computeActiveNoteStatus,
-  computePendingV1Count,
   renderActiveNoteStatus,
-  renderPendingV1,
 } from "./adapters/obsidian/status-bar.js";
 import {
   DEFAULT_SETTINGS,
@@ -29,6 +26,7 @@ import {
   NoopLogger,
   type Logger,
 } from "./core/logging/logger.js";
+import { cardOutlineExtension } from "./adapters/obsidian/card-outline.js";
 import { registerRenderPreview } from "./render-preview/index.js";
 
 export default class FlashcardsPlugin extends Plugin implements PluginHost {
@@ -65,7 +63,6 @@ export default class FlashcardsPlugin extends Plugin implements PluginHost {
 
   private fileLogger: ObsidianFileLogger | undefined;
   private activeNoteStatusEl: HTMLElement | undefined;
-  private pendingV1StatusEl: HTMLElement | undefined;
   private ribbonEl: HTMLElement | undefined;
 
   override async onload(): Promise<void> {
@@ -73,9 +70,7 @@ export default class FlashcardsPlugin extends Plugin implements PluginHost {
     this.rebuildLogger();
 
     this.activeNoteStatusEl = this.addStatusBarItem();
-    this.pendingV1StatusEl = this.addStatusBarItem();
     renderActiveNoteStatus(this.activeNoteStatusEl, null);
-    renderPendingV1(this.pendingV1StatusEl, 0);
 
     this.addSettingTab(new FlashcardsSettingTab(this.app, this));
     const actions = registerPluginCommands(this);
@@ -88,15 +83,14 @@ export default class FlashcardsPlugin extends Plugin implements PluginHost {
     this.registerWorkspaceEvents();
     registerSyncScopeEvents(this);
     registerRenderPreview(this, () => this.settings);
+    this.registerEditorExtension(cardOutlineExtension(() => this.settings));
 
     // Initial paint — defer to next tick so workspace is ready.
     this.app.workspace.onLayoutReady(() => {
       void this.refreshActiveNoteStatus();
-      void this.refreshPendingV1Status();
     });
 
     this.logger.info("plugin loaded", { version: this.manifest.version });
-    new Notice("Flashcards v2 scaffold loaded.");
   }
 
   override onunload(): void {
@@ -146,11 +140,6 @@ export default class FlashcardsPlugin extends Plugin implements PluginHost {
     ) {
       this.rebuildLogger();
     }
-    if (
-      prev.v1MigrationDecisionMade !== this.settings.v1MigrationDecisionMade
-    ) {
-      void this.refreshPendingV1Status();
-    }
     if (prev.showRibbonIcon !== this.settings.showRibbonIcon && this.ribbonEl) {
       setRibbonVisibility(this.ribbonEl, this.settings.showRibbonIcon);
     }
@@ -160,7 +149,6 @@ export default class FlashcardsPlugin extends Plugin implements PluginHost {
   /** Called by commands after a sync completes. */
   refreshStatusBars(): void {
     void this.refreshActiveNoteStatus();
-    void this.refreshPendingV1Status();
   }
 
   private rebuildLogger(): void {
@@ -185,14 +173,7 @@ export default class FlashcardsPlugin extends Plugin implements PluginHost {
         void this.refreshActiveNoteStatus();
       }),
     );
-    // Debounce vault-wide recompute so heavy editing doesn't thrash.
-    const debouncedV1 = debounce(
-      () => {
-        void this.refreshPendingV1Status();
-      },
-      1500,
-      true,
-    );
+    // Debounce so heavy editing doesn't thrash.
     const debouncedActive = debounce(
       () => {
         void this.refreshActiveNoteStatus();
@@ -205,23 +186,11 @@ export default class FlashcardsPlugin extends Plugin implements PluginHost {
         if (!(file instanceof TFile) || file.extension !== "md") return;
         const active = this.app.workspace.getActiveFile();
         if (active && active.path === file.path) debouncedActive();
-        debouncedV1();
-      }),
-    );
-    this.registerEvent(
-      this.app.vault.on("create", (file) => {
-        if (file instanceof TFile && file.extension === "md") debouncedV1();
-      }),
-    );
-    this.registerEvent(
-      this.app.vault.on("delete", (file) => {
-        if (file instanceof TFile && file.extension === "md") debouncedV1();
       }),
     );
   }
 
   private activeStatusRevision = 0;
-  private pendingStatusRevision = 0;
 
   private async refreshActiveNoteStatus(): Promise<void> {
     const revision = ++this.activeStatusRevision;
@@ -249,31 +218,6 @@ export default class FlashcardsPlugin extends Plugin implements PluginHost {
         error: e instanceof Error ? e.message : String(e),
       });
       renderActiveNoteStatus(this.activeNoteStatusEl, null);
-    }
-  }
-
-  private async refreshPendingV1Status(): Promise<void> {
-    const revision = ++this.pendingStatusRevision;
-    if (!this.pendingV1StatusEl) return;
-    // Hide once the user has decided — don't keep nagging.
-    if (this.settings.v1MigrationDecisionMade) {
-      renderPendingV1(this.pendingV1StatusEl, 0);
-      return;
-    }
-    try {
-      const repository = new ObsidianMarkdownRepository(
-        this.app,
-        this.settings.syncScope,
-      );
-      const count = await computePendingV1Count(repository);
-      if (revision !== this.pendingStatusRevision) return;
-      renderPendingV1(this.pendingV1StatusEl, count);
-    } catch (e) {
-      if (revision !== this.pendingStatusRevision) return;
-      this.logger.warn("refreshPendingV1Status failed", {
-        error: e instanceof Error ? e.message : String(e),
-      });
-      renderPendingV1(this.pendingV1StatusEl, 0);
     }
   }
 }

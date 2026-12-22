@@ -7,7 +7,7 @@
  * injected, so every branch is testable without a socket or a process.
  */
 
-export const POLL_INTERVAL_MS = 1000;
+const POLL_INTERVAL_MS = 1000;
 
 /** Handle over the persistent "waiting" notice; clicking it cancels. */
 export interface AnkiWaitHandle {
