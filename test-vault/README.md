@@ -1,131 +1,48 @@
-# test-vault
+# Test vault
 
-Manual e2e harness for the Flashcards plugin. Open this folder in Obsidian and
-run the plugin's commands against the curated scenarios in `scenarios/`.
+Manual fixtures for Onki. Open this folder in Obsidian, enable the plugin and
+run the commands. Decks are `test` or a subdeck of it. Syntax: [docs.md](../docs.md).
 
-The mocked unit + integration tests live under `../tests/`. This vault covers
-the gap they can't reach: real Obsidian plugin API (commands, Vault file I/O,
-Modal lifecycle, settings persistence) plus end-to-end interaction with a
-live AnkiConnect instance.
+## Setup
 
-## Setup (once)
+1. Anki with AnkiConnect, using a throwaway profile.
+2. Create the three note types from `anki/note-types.md`: `md-basic`,
+   `md-reversed`, `md-cloze` (fields Front/Back/Hint/Source,
+   Text/Back Extra/Hint/Source). Copy `anki/collection.media/` into Anki's
+   `collection.media/` so markdown, math and Obsidian links render.
+   If you installed the note types earlier, replace their templates.
+3. `npm run build`, then open `test-vault/` in Obsidian and enable Onki.
 
-1. Run AnkiConnect locally (Anki desktop with the AnkiConnect add-on; the
-   "test" profile is recommended so you can wipe it freely).
-2. Build the plugin:
+## Notes
 
-   ```sh
-   npm run build      # one-shot, or
-   npm run dev        # watch mode — recompiles + copies into test-vault on save
-   ```
+| Note | Tests | Expected |
+| --- | --- | --- |
+| `inline.md` | `›`, `‹›` | 2 basic, 1 reversed card |
+| `multiline.md` | `»`, blank line, `<!---->` | 3 basic cards |
+| `headings.md` | `## … »`, marker-only line | 2 basic cards |
+| `cloze.md` | `==…==`, `==2:…==`, hint, symbol | 3 cloze cards; symbol line gives none |
+| `tables.md` | `[»]`, `%%` template, `[«»]` | 4 basic rows, 2 reversed rows |
+| `deck-slash.md` | `deck: test/french`, scalar tags | 1 card in `test::french`, tags greetings + a::b |
+| `deck-link.md` | `deck: [[test]]`, list tags | 1 card in `test`, tags Travel + Trip-Planning |
+| `deck-fallback.md` | `cards-deck` fallback | 1 card in `test::fallback` |
+| `source.md` | Source link label | `source > Biology > Cells > Membrane structure` |
+| `wikilinks.md` | `[[capital]]` in front, back, table | Clickable `obsidian://` links (needs `capital.md`) |
+| `media.md` | `![[…]]`, `![](…)`, audio | 3 cards with images/sound in Anki |
+| `edge-cases.md` | frontmatter, code, math, overlap | 2 cards; code, math, empty marker give none |
+| `sync-cards.md`, `sync-move.md` | sync steps below | 3 basic cards |
 
-   `esbuild.config.mjs` has a postbuild hook that copies `main.js`,
-   `manifest.json`, and `styles.css` into
-   `.obsidian/plugins/flashcards-obsidian/`.
+`test-image.png` and `test-audio.wav` are included in this folder.
 
-3. Open `test-vault/` in Obsidian.
-4. Settings → Community plugins → enable "Flashcards".
+## Sync checks
 
-## Scenarios
+1. "Update Anki from current note" on `sync-cards.md`: 3 cards, each with a new `^id`.
+2. Edit card A, sync: Anki updates without a prompt.
+3. Add `deck: test/sync` to frontmatter, sync: all 3 move to `test::sync`.
+4. Move card B's line to `sync-move.md`, sync both: id kept, no prompt.
+5. Delete card C's text, keep its id, sync: prompt to delete/keep/decide later.
+6. Choose "decide later", then "Update Anki from vault": nothing deleted.
+7. Delete a card in Anki, sync its note: recreated with a new id (or asks first).
+8. "Delete the card at the cursor from Anki": asks before deleting.
 
-Each subfolder under `scenarios/` exercises a specific code path. Open the
-relevant note(s) and run the plugin commands
-(`Flashcards: Update Anki from current note` or
-`Flashcards: Update Anki from vault`) from the command palette.
-
-| Folder        | What it tests                                                               |
-| ------------- | --------------------------------------------------------------------------- |
-| `empty/`      | Note with zero flashcards — sync should skip silently, no edits, no Anki.   |
-| `v2-clean/`   | Pre-synced v2 note (no-op rerun) + fresh note (full create path).           |
-| `v1-only/`    | Legacy `^<13-digit>` anchors only — first sync should show migration modal. |
-| `mixed/`      | One v1 anchor + one v2 anchor — modal shows count=1.                        |
-| `auto-fixes/` | Manual examples for verified v2 parsing and existing-card sync fixes.       |
-| `sync-scope/` | Prefilled scope settings, UI, exclusions, and rename checks.                |
-| `issue-231/`  | Repros for issue #231: remote media and cloze contrast.                     |
-
-## Native automated scope checks
-
-With this vault open and your dedicated Anki `Test` profile active, run:
-
-```sh
-npm run test:native:scope -- --anki-profile=Test
-```
-
-The runner creates its own temporary notes, drives the actual Obsidian UI,
-verifies cards through AnkiConnect, and restores your settings afterwards.
-It leaves the prepared `scenarios/sync-scope/` notes unchanged. See
-[Native testing](../docs/NATIVE-TESTING.md) for requirements, reports, and cleanup.
-
-## Features (automated)
-
-`features/` is a feature-coverage fixture exercised by
-`tests/adapters/anki/features.test.ts`. One note per axis cell; the harness
-extracts and renders each into an Anki payload, snapshotted at
-`tests/adapters/anki/__snapshots__/features.test.ts.snap`.
-
-| Folder          | What it covers                                        |
-| --------------- | ----------------------------------------------------- |
-| `card-types/`   | One note per supported card syntax × kind.            |
-| `content/`      | Wikilinks, images, code, frontmatter (deck, tags).    |
-| `interactions/` | Known-bad combinations of the above (regression set). |
-
-The PNG fixtures are deliberately visible 640-pixel test graphics, not
-single-pixel placeholders. This makes the Obsidian and Anki media checks
-visually unambiguous.
-
-The WAV fixtures are deliberately audible, distinct test tones. They are not
-silence placeholders, so playback can be checked during the same smoke test.
-
-The harness strips written-back `^<id>` anchors before parsing and uses
-synthetic block IDs (`card-N`), so the same files can be opened in Obsidian
-and synced manually without affecting snapshots.
-
-The root notes `note.md` and `capital.md` are real link targets for the
-wikilink smoke examples. They contain no cards.
-
-After a manual run:
-
-- For a profile with cards created before the v2 design, run **Flashcards:
-  Apply v2 Anki card style**. Confirm that the dialog names each changed model,
-  that a JSON file appears under the plugin's `backups` directory, and that the
-  cards keep their existing scheduling while using the new answer-side Source
-  action and path.
-- Run **Flashcards: Update Anki from vault** a second time without editing any
-  files. The
-  completion notice should report unchanged card-free notes as skipped, while
-  notes containing cards are still checked.
-
-```sh
-npm run test-vault:reset
-```
-
-A pre-commit hook (`scripts/check-test-vault-ids.sh`) rejects staged
-`test-vault/**.md` diffs that introduce plugin-written legacy/v2 block anchors
-or registry entries. Existing synthetic identities in migration scenarios are
-intentional; manual sync must not add new identity or sync state to the
-committed baseline.
-
-## Resetting between runs
-
-Migration state lives in two places. Both need clearing to re-test the modal:
-
-```sh
-# Reset markdown fixtures (drops any anchors/frontmatter the plugin wrote)
-git checkout test-vault/scenarios/ test-vault/features/
-
-# Reset plugin state (clears v1MigrationDecisionMade and any cached settings)
-rm -f test-vault/.obsidian/plugins/flashcards-obsidian/data.json
-```
-
-Then reload Obsidian (Cmd/Ctrl+R in the window).
-
-## What is and isn't tracked in git
-
-`.obsidian/.gitignore` allowlist-tracks only:
-
-- `.obsidian/community-plugins.json` — declares the plugin as enabled.
-- `.obsidian/plugins/flashcards-obsidian/manifest.json` — required for Obsidian to load the plugin.
-
-Everything else under `.obsidian/` (workspace state, plugin `main.js`,
-`data.json`, app preferences) is intentionally untracked. The plugin's
-`main.js` is regenerated by `npm run build`.
+To clear plugin state (notes are local and gitignored, so they are not reset):
+`npm run test-vault:reset`, then reload Obsidian (Ctrl/Cmd+R).
