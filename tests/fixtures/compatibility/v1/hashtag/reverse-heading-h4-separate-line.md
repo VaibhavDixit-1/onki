@@ -1,3 +1,0 @@
-#### Question
-#card-reverse
-Answer
