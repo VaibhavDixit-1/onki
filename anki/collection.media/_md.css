@@ -1,0 +1,248 @@
+@import url("_katex.css");
+
+/* ==== layout ==== */
+:root {
+  --gutter: 1.25rem;      /* left/right edge every row aligns to: deck, tags, source, box text */
+  --box-pad: 1rem;         /* inner padding of a box; its border sits (gutter - box-pad) from the edge */
+  --box-gap: 0.6rem;       /* vertical gap between boxes (front box <-> answer box) */
+  --meta-gap: 0.6rem;      /* vertical gap between a meta row (deck/tags/source) and the box beside it */
+  --radius: 0.6rem;
+}
+
+/* ==== type & color preferences ==== */
+:root {
+  --font-size-big: 1.0625rem;
+  --font-size-regular: 0.9375rem;
+  --font-size-small: 0.6875rem;
+  --font-family: -apple-system, system-ui, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --img-width: 50%;
+  --img-brightness: 0.75;
+}
+
+/* ==== light theme ==== */
+.card {
+  background-color: #cfd6d8;
+  --text-fg: #333333e6;
+  --text-fg-muted: #333333cc;
+  --text-fg-faint: #33333399;
+  --text-bg-selected: #3333331a;
+  --card-bg: #ffffff;
+  --card-stripe: #f7f7f7;
+  --border: #3333331f;
+  --tag-fg: #333333b3;
+  --tag-bg: #3333330f;
+  --cloze-fg: #348ccb;
+  --link-fg: #2a70a2;
+  --link-fg-active: #2f7eb6;
+  --code-fg: #333333e6;
+  --code-bg: #f7f7f7;
+}
+
+/* ==== dark theme ==== */
+.card.night_mode {
+  background-color: transparent;
+  --text-fg: #fffffff0;
+  --text-fg-muted: #ffffffcc;
+  --text-fg-faint: #ffffff99;
+  --text-bg-selected: #ffffff1f;
+  --card-bg: transparent;
+  --card-stripe: #ffffff0d;
+  --border: #ffffff26;
+  --tag-fg: #ffffffb3;
+  --tag-bg: #ffffff14;
+  --cloze-fg: #99ebff;
+  --link-fg: #5da3d5;
+  --link-fg-active: #71afda;
+  --code-fg: #c9d1d9;
+  --code-bg: #0d1117;
+}
+
+/* ==== card shell ==== */
+.card {
+  cursor: default;
+  padding: 1rem 0;
+}
+::-webkit-scrollbar {
+  display: none;
+}
+
+.flashcard {
+  animation: md-fade-in 150ms ease-out;
+}
+@keyframes md-fade-in {
+  from { opacity: 0; transform: translateY(2px); }
+  to { opacity: 1; transform: none; }
+}
+
+.flashcard {
+  color: var(--text-fg);
+  font-family: var(--font-family);
+  font-size: var(--font-size-big);
+  line-height: 1.55;
+  text-align: left;
+  word-wrap: break-word;
+  padding: 0 var(--gutter);
+  margin: 0;
+}
+.flashcard + .flashcard {
+  margin-top: var(--box-gap);
+}
+.flashcard ::selection {
+  background-color: var(--text-bg-selected);
+}
+
+/* ==== meta row: deck / tags / source. All three sit outside the boxes,
+   share the same left edge (--gutter, via the parent's padding above),
+   and use one consistent small/faint visual style. ==== */
+.deck,
+.tags,
+.source {
+  display: flex;
+  flex-flow: row wrap;
+  align-items: center;
+  color: var(--text-fg-faint);
+  font-size: var(--font-size-small);
+  margin-bottom: var(--meta-gap);
+}
+.deck {
+  white-space: nowrap;
+}
+.subdeck {
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+.tags {
+  gap: 0.4em;
+}
+.tag {
+  background-color: var(--tag-bg);
+  border-radius: 0.3em;
+  color: var(--tag-fg);
+  padding: 0.2em 0.5em;
+  word-break: break-word;
+}
+.source {
+  font-style: italic;
+}
+
+/* ==== boxes: front question, and hint+answer. A subtle border replaces
+   the old <hr>; box-gap above keeps front/answer close together. Negative
+   margin + matching padding puts the border outside --gutter while the
+   text inside lands exactly on it, same as the meta rows. ==== */
+.box {
+  background-color: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: var(--box-pad);
+  margin: 0 calc(-1 * var(--box-pad));
+}
+.box > :first-child { margin-top: 0; }
+.box > :last-child { margin-bottom: 0; }
+
+.field--back {
+  color: var(--text-fg-muted);
+  font-size: var(--font-size-regular);
+}
+
+.hint-row {
+  margin-bottom: 0.75em;
+  font-size: var(--font-size-regular);
+}
+.hint-row a.hint {
+  color: var(--link-fg);
+  text-decoration: none;
+}
+.hint-row a.hint:hover {
+  color: var(--link-fg-active);
+  text-decoration: underline;
+}
+
+.cloze {
+  color: var(--cloze-fg);
+}
+
+.mobile .flashcard {
+  padding-left: 1rem;
+  padding-right: 1rem;
+}
+
+/* ==== markdown content ==== */
+.box h1, .box h2, .box h3,
+.box h4, .box h5, .box h6 {
+  line-height: 1.3;
+  margin: 1em 0 0.5em;
+}
+.box h1 { font-size: 1.5em; border-bottom: 1px solid var(--border); padding-bottom: 0.2em; }
+.box h2 { font-size: 1.25em; }
+.box h3 { font-size: 1.1em; }
+
+.box p, .box ul, .box ol,
+.box blockquote, .box table, .box pre {
+  margin: 0.75em 0;
+}
+.box ul, .box ol { padding-left: 1.5em; }
+.box li + li { margin-top: 0.25em; }
+
+.box a { color: var(--link-fg); text-decoration: none; }
+.box a:hover, .box a:active { color: var(--link-fg-active); text-decoration: underline; }
+
+.box blockquote {
+  margin-left: 0;
+  padding: 0 1em;
+  border-left: 3px solid var(--border);
+  color: var(--text-fg-muted);
+}
+
+.box img {
+  display: block;
+  margin: 1em auto;
+  max-width: var(--img-width);
+  border-radius: 0.25em;
+}
+.night_mode .box img {
+  filter: brightness(var(--img-brightness));
+}
+.box img:hover {
+  max-width: 100%;
+  filter: none;
+}
+
+.box table {
+  border-collapse: collapse;
+  margin: 0.75em auto;
+  max-width: 100%;
+}
+.box th, .box td {
+  border: 1px solid var(--text-bg-selected);
+  padding: 0.5em;
+}
+.box th { background-color: var(--card-stripe); }
+.box tr:nth-child(even) { background-color: var(--card-stripe); }
+
+.box code {
+  background-color: var(--code-bg);
+  color: var(--code-fg);
+  border-radius: 0.25em;
+  padding: 0.15em 0.4em;
+  font-size: 0.9em;
+}
+.box pre {
+  background-color: var(--code-bg);
+  border-radius: 0.5em;
+  overflow-x: auto;
+  padding: 0;
+}
+.box pre code {
+  display: block;
+  background: none;
+  padding: 1em;
+  border-radius: 0;
+  font-size: 0.85em;
+  line-height: 1.5;
+}
+
+.box .katex-display {
+  margin: 1em 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
